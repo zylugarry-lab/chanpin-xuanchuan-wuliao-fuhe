@@ -1631,12 +1631,12 @@ function compare(word, pdf, ocrGroups) {
     }
   }
 
-  if (/配照片|附照片/.test(wordText) && word.hasPortrait === false) {
+  if (/配照片|附照片|[（(]照片[）)]/.test(wordText) && word.hasPortrait === false) {
     push(
       "成品多写",
-      "稿写了「配照片」或「附照片」，稿里没有人像。",
+      "稿写了「配照片」「附照片」或「（照片）」，稿里没有人像。",
       "请看成品上是否多了人物照片。",
-      "稿里的「配照片」是制作说明。成品通常直接放照片，标题里不再写这几个字。",
+      "稿里的「（照片）」是制作说明。成品通常直接放照片，名字后面不再写这几个字。",
     );
   }
 
@@ -1716,6 +1716,7 @@ function compare(word, pdf, ocrGroups) {
       if (!best || marks < best.marks) best = { raw: String(raw).trim(), marks };
     });
     if (!best || norm(line) === norm(best.raw)) return;
+    if (norm(String(line).replace(/[。；.;]+$/g, "")) === norm(String(best.raw).replace(/[。；.;]+$/g, ""))) return;
     if (norm(wordText).includes(norm(best.raw))) return;
     if (onlyUnreadDigitMarks(line, best.raw)) return;
     push("正文不一致", String(line).trim(), best.raw, "这几个字几乎一样，少了或多了个别字。");
