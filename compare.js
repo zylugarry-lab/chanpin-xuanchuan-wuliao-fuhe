@@ -1631,6 +1631,26 @@ function compare(word, pdf, ocrGroups) {
     }
   }
 
+  const circledDigits = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳";
+  const uncircle = (s) => String(s).replace(/[①-⑳]/g, (ch) => String(circledDigits.indexOf(ch) + 1));
+  const pdfMarkLines = String(pdfText || "").split("\n");
+  (word.lines || []).forEach((line) => {
+    const left = String(line || "").trim();
+    if (!/[①-⑳]/.test(left)) return;
+    const a = norm(left);
+    if (a.length < 8 || norm(pdfText).includes(a)) return;
+    const au = uncircle(a);
+    const hit = pdfMarkLines.find((raw) => uncircle(norm(raw)) === au);
+    if (!hit) return;
+    const right = String(hit).trim();
+    push(
+      "正文不一致",
+      left.length > 28 ? left.slice(0, 22) + "…" : left,
+      right.length > 28 ? right.slice(0, 22) + "…" : right,
+      "脚注序号一边是带圈数字，一边是普通数字。字是一样的。",
+    );
+  });
+
   if (/配照片|附照片|[（(]照片[）)]/.test(wordText) && word.hasPortrait === false) {
     push(
       "成品多写",
