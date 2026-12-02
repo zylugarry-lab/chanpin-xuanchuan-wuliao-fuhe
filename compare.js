@@ -797,8 +797,10 @@ function headingSplitOnly(sentence, pdfText, pdfNorm) {
   const cut = sentence.search(/[,.:;]/);
   if (cut < 2 || cut > 12) return false;
   const prefix = sentence.slice(0, cut);
-  const rest = punctBare(sentence.slice(cut + 1));
+  const rawRest = sentence.slice(cut + 1);
+  const rest = punctBare(rawRest);
   if (rest.length < 8 || !pdfNorm.includes(rest.slice(0, Math.min(12, rest.length)))) return false;
+  if (!pdfNorm.includes(norm(rawRest))) return false;
   return String(pdfText).split(/\n/).some((line) => norm(line) === prefix);
 }
 
@@ -1630,6 +1632,40 @@ function compare(word, pdf, ocrGroups) {
       });
     }
   }
+
+  const pdfNormBlob = norm(pdfText);
+  (word.lines || []).forEach((line) => {
+    const left = String(line || "").trim();
+    const glued = norm(left).match(/([\u4e00-\u9fff]{2,6})\1/);
+    if (!glued) return;
+    const pair = glued[1] + "," + glued[1];
+    if (!pdfNormBlob.includes(pair) || norm(left).includes(pair)) return;
+    push("正文不一致", glued[1] + glued[1], glued[1] + "，" + glued[1], "这两个词连在一起，成品中间多了一个逗号。");
+  });
+  String(pdfText || "").split("\n").forEach((raw) => {
+    const b = norm(raw);
+    if (b.length < 12 || !/^[\u4e00-\u9fff]/.test(b) || pdfNormBlob && norm(wordText).includes(b)) return;
+    const rest = b.slice(1);
+    const hit = (word.lines || []).find((line) => {
+      const a = norm(line);
+      return a.startsWith(rest) && (a.length === rest.length || /[,.]/.test(a[rest.length] || ""));
+    });
+    if (!hit) return;
+    push(
+      "正文不一致",
+      String(hit).trim().slice(0, 24),
+      String(raw).trim().slice(0, 24),
+      "这句开头多了一个「" + b[0] + "」。",
+    );
+  });
+  (word.lines || []).forEach((line) => {
+    const left = String(line || "").trim();
+    const mark = left.match(/^[Øø](.+)$/);
+    if (!mark) return;
+    if (norm(pdfText).includes(norm(mark[1])) && !norm(pdfText).includes(norm(left))) {
+      push("正文不一致", left.slice(0, 28), mark[1].trim().slice(0, 28), "这句开头多了一个 Ø，成品没有。");
+    }
+  });
 
   const circledDigits = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳";
   const uncircle = (s) => String(s).replace(/[①-⑳]/g, (ch) => String(circledDigits.indexOf(ch) + 1));
