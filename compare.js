@@ -1026,7 +1026,7 @@ function hanSlots(folded) {
 }
 
 function gapMatter(gap) {
-  return gap.replace(/[()]/g, "");
+  return gap.replace(/[()“”"「」]/g, "");
 }
 
 function rebuild(slots, from, to) {
@@ -1086,7 +1086,26 @@ function pictureEdits(entries, pdfBlob, allowHan) {
           best = null;
           break;
         }
-        if (!best || diffs.length < best.diffs.length) best = { at, diffs };
+        const pdfLines = String(pdfBlob).split(/\n/).map((line) => line.replace(/\s+/g, ""));
+        const bareLine = pdfLines.some((line) => line.replace(/[，,、。；;]/g, "") === wordSlots.hans);
+        const kept = diffs.filter((i) => {
+          const wg = gapMatter(wordSlots.gaps[i] || "");
+          const pg = gapMatter(pdfSlots.gaps[at + i] || "");
+          if (bareLine && (!pg || i === wordSlots.hans.length) && /^[,，、。；;]*$/.test(wg)) return false;
+          if (pg || !/^[,，、]+$/.test(wg)) return true;
+          const left = wordSlots.hanChars[i - 1] || "";
+          const right = wordSlots.hanChars[i] || "";
+          if (!left || !right) return true;
+          const bare = (line) => line.replace(/[“”"「」]/g, "");
+          const leftLine = pdfLines.find((line) => bare(line).endsWith(left));
+          const split = leftLine && pdfLines.some((line) => line !== leftLine && bare(line).startsWith(right));
+          return !split;
+        });
+        if (!kept.length) {
+          best = null;
+          break;
+        }
+        if (!best || kept.length < best.diffs.length) best = { at, diffs: kept };
         at = pdfSlots.hans.indexOf(wordSlots.hans, at + 1);
       }
       if (!best) return;
@@ -1386,6 +1405,18 @@ function compare(word, pdf, ocrGroups) {
     }
     if (at >= 0) continue;
     if (!swapped && !omitted) continue;
+    if (omitted && punct === "。") {
+      const full = strictText(endingMatch[1]);
+      const cut = Math.max(full.lastIndexOf("，"), full.lastIndexOf(","));
+      if (cut > 0) {
+        const head = full.slice(0, cut);
+        const tail = full.slice(cut + 1);
+        const lines = String(pdfText).split("\n").map((line) => strictText(line));
+        const headOwn = head.length >= 6 && head.length <= 24 && lines.some((line) => line === head || (line.endsWith(head) && line.length <= head.length + 2));
+        const tailOwn = lines.some((line) => tail.length >= 6 && tail.length <= 24 && (line === tail || (line.endsWith(tail) && !line.includes(head.slice(0, 4)))));
+        if (headOwn && tailOwn) continue;
+      }
+    }
     push(
       "正文不一致",
       clause.slice(-8) + punct,
@@ -1656,6 +1687,32 @@ function compare(word, pdf, ocrGroups) {
       String(hit).trim().slice(0, 24),
       String(raw).trim().slice(0, 24),
       "这句开头多了一个「" + b[0] + "」。",
+    );
+  });
+  String(pdfText || "").split("\n").forEach((raw) => {
+    const b = norm(raw);
+    if (b.length < 10 || b.length > 36 || norm(wordText).includes(b)) return;
+    let extra = "";
+    const hit = (word.lines || []).find((line) => {
+      const a = norm(line);
+      if (a.length !== b.length - 1 || a.length < 8) return false;
+      let i = 0;
+      let found = "";
+      for (const ch of b) {
+        if (a[i] === ch) i += 1;
+        else if (!found && /[\u4e00-\u9fff]/.test(ch)) found = ch;
+        else return false;
+      }
+      if (i !== a.length || !found || b[0] === found) return false;
+      extra = found;
+      return true;
+    });
+    if (!hit) return;
+    push(
+      "正文不一致",
+      String(hit).trim().slice(0, 28),
+      String(raw).trim().slice(0, 28),
+      "这句多了一个「" + extra + "」。",
     );
   });
   (word.lines || []).forEach((line) => {
