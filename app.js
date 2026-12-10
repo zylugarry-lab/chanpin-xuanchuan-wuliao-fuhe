@@ -376,6 +376,7 @@ async function readDocx(file) {
     if (/charts\/chart\d+\.xml$/.test(target)) keptCharts.add("word/" + target.replace(/^word\//, ""));
   });
   const chartGroups = [];
+  const chartTitles = [];
   const seenCharts = new Set();
   for (const chart of zip.file(/^word\/charts\/chart\d+\.xml$/) || []) {
     if (keptCharts.size && !keptCharts.has(chart.name)) continue;
@@ -385,6 +386,9 @@ async function readDocx(file) {
       if (seenCharts.has(key)) return;
       seenCharts.add(key);
       chartGroups.push(group);
+    });
+    extractChartTitles(chartXml).forEach((title) => {
+      if (!chartTitles.includes(title)) chartTitles.push(title);
     });
   }
   const images = [];
@@ -396,7 +400,7 @@ async function readDocx(file) {
     if (portrait) hasPortrait = true;
     if (bytes.byteLength >= 20000 && !portrait) images.push(bytes);
   }
-  return { text: lines.join("\n"), lines, chartGroups, images, hasPortrait };
+  return { text: lines.join("\n"), lines, chartGroups, chartTitles, images, hasPortrait };
 }
 
 function imageSize(bytes) {

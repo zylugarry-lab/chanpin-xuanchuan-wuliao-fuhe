@@ -113,6 +113,19 @@ function extractChartGroups(xml) {
   return groups;
 }
 
+function extractChartTitles(xml) {
+  return [...String(xml || "").matchAll(/<a:t>([^<]*)<\/a:t>/g)]
+    .map((match) => decodeXml(match[1]).trim())
+    .filter((title) => (title.match(/[\u4e00-\u9fff]/g) || []).length >= 4);
+}
+
+function chartNamesOf(word) {
+  return []
+    .concat((word.chartGroups || []).flat(), word.chartTitles || [])
+    .map((name) => norm(name))
+    .filter((name) => name.length >= 2);
+}
+
 const UNREADABLE_CHAR = /[◆◇♦▪●□■◻◼\uFFFD]/;
 const UNREADABLE = /[◆◇♦▪●□■◻◼\uFFFD]/g;
 
@@ -1092,6 +1105,8 @@ function pictureEdits(entries, pdfBlob, allowHan) {
           const wg = gapMatter(wordSlots.gaps[i] || "");
           const pg = gapMatter(pdfSlots.gaps[at + i] || "");
           if (bareLine && (!pg || i === wordSlots.hans.length) && /^[,，、。；;]*$/.test(wg)) return false;
+          const numeric = (gap) => gap.replace(/[:：\s]/g, "");
+          if (numeric(wg) === numeric(pg) && /^[\d.]+%?$/.test(numeric(pg))) return false;
           if (pg || !/^[,，、]+$/.test(wg)) return true;
           const left = wordSlots.hanChars[i - 1] || "";
           const right = wordSlots.hanChars[i] || "";
@@ -1303,6 +1318,19 @@ function compare(word, pdf, ocrGroups) {
     if (!pn.includes(n)) return;
     if (pdfStrict.includes(strictText(raw))) return;
     push("正文不一致", raw, "（同一句里标点不同）", "标点不一致。字对得上，句号、逗号或分号对不上。");
+  });
+
+  // sentences() drops a line once the normalized form is shorter than 10,
+  // so a two-part title such as 善选多元，悦享从容 never reached the comma check.
+  (word.lines || []).forEach((line) => {
+    const left = String(line || "").trim();
+    if (!/^[\u4e00-\u9fff]{2,6}，(?:[\u4e00-\u9fff]{2,6}|[\u4e00-\u9fff]{2,4}[A-Za-z][A-Za-z0-9]{1,8})$/.test(left)) return;
+    const folded = norm(left);
+    if (folded.length >= 10 || pn.includes(folded)) return;
+    const bare = punctBare(left);
+    const hit = String(pdfText).split(/\n/).find((raw) => norm(raw) === bare);
+    if (!hit) return;
+    push("正文不一致", left, String(hit).trim(), "这句少了一个逗号。");
   });
 
   const pdfLines = String(pdfText).replace(/[ \t\u3000]+/g, "");
@@ -1530,6 +1558,7 @@ function compare(word, pdf, ocrGroups) {
 
   pdfSentenceList.forEach(({ raw, n }) => {
     if (pairedPdf.has(n) || wnWithOcr.includes(n) || wnWithOcr.includes(punctBare(n))) return;
+    if (chartNamesOf(word).some((name) => name.length >= 8 && (name.includes(n) || n.includes(name)))) return;
     const han = (n.match(/[\u4e00-\u9fff]/g) || []).length;
     if (han < 4) return;
     const cover = coverage(n, wnWithOcr);
@@ -1829,6 +1858,7 @@ function compare(word, pdf, ocrGroups) {
       if (!best || marks < best.marks) best = { raw: String(raw).trim(), marks };
     });
     if (!best || norm(line) === norm(best.raw)) return;
+    if (norm(line).replace(/:/g, "") === norm(best.raw).replace(/:/g, "") && /[\d.]+%/.test(norm(line))) return;
     if (norm(String(line).replace(/[。；.;]+$/g, "")) === norm(String(best.raw).replace(/[。；.;]+$/g, ""))) return;
     if (norm(wordText).includes(norm(best.raw))) return;
     if (onlyUnreadDigitMarks(line, best.raw)) return;
@@ -1863,6 +1893,7 @@ function compare(word, pdf, ocrGroups) {
     });
     if (!best) return;
     if (onlyUnreadDigitMarks(left, best.raw)) return;
+    if (norm(left).replace(/:/g, "") === norm(best.raw).replace(/:/g, "") && /[\d.]+%/.test(norm(left))) return;
     push("正文不一致", left, best.raw, "这几个字对不上。请核对是不是指数、产品或名称写错。");
   });
 
@@ -1883,6 +1914,7 @@ function compare(word, pdf, ocrGroups) {
     const n = norm(raw);
     if ([...n].some((ch) => stand.has(ch))) return;
     if (!/^[\u4e00-\u9fff]{4,8}$/.test(n) || wn.includes(n)) return;
+    if (chartNamesOf(word).some((name) => name === n)) return;
     for (let i = 0; i < n.length; i++) {
       const shorter = n.slice(0, i) + n.slice(i + 1);
       if (shorter.length < 4) continue;
@@ -2001,6 +2033,7 @@ if (typeof module !== "undefined" && module.exports) {
     cleanLabel,
     extractLabels,
     extractChartGroups,
+    extractChartTitles,
     locateCluster,
     acceptTrackChanges,
     pictureEdits,
